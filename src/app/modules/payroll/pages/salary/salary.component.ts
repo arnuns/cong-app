@@ -1,14 +1,14 @@
 import {Component, OnInit, OnDestroy, AfterViewInit, ViewChild} from '@angular/core';
 import {ActivatedRoute} from '@angular/router';
 import {SpinnerHelper} from 'src/app/core/helpers/spinner.helper';
-import {combineLatest, Subject} from 'rxjs';
+import {combineLatest, forkJoin, of, Subject, timer} from 'rxjs';
 import {PayrollService} from 'src/app/core/services/payroll.service';
 import {PayrollCycle, Salary, SitePayrollCycleSalary, SocialSecurityRate} from 'src/app/core/models/payroll';
 import {ApplicationStateService} from 'src/app/core/services/application-state.service';
 import {SiteService} from 'src/app/core/services/site.service';
 import {Site} from 'src/app/core/models/site';
 import {FormBuilder, Validators, FormArray, FormGroup} from '@angular/forms';
-import {debounceTime, distinctUntilChanged} from 'rxjs/operators';
+import {catchError, debounceTime, distinctUntilChanged, finalize, map, switchMap, takeUntil, timeout} from 'rxjs/operators';
 import {DataTableDirective} from 'angular-datatables';
 import {NgxSmartModalService} from 'ngx-smart-modal';
 import {User} from 'src/app/core/models/user';
@@ -34,6 +34,8 @@ export class SalaryComponent implements OnDestroy, OnInit, AfterViewInit {
   ewfPreviewError: string;
   private ewfPreviewRequestId = 0;
   payrollActionError = '';
+  paydayState: 'idle' | 'submitting' | 'checking' | 'unverified' = 'idle';
+  private readonly destroyed = new Subject<void>();
 
   payrollCycleId: number;
   siteId: number;
@@ -193,6 +195,8 @@ export class SalaryComponent implements OnDestroy, OnInit, AfterViewInit {
   }
 
   ngOnDestroy() {
+    this.destroyed.next();
+    this.destroyed.complete();
     this.applicationStateService.setIsHiddenLeftMenu = false;
     this.applicationStateService.setIsHiddenSearch = false;
     this.dtTrigger.unsubscribe();
@@ -1093,16 +1097,49 @@ export class SalaryComponent implements OnDestroy, OnInit, AfterViewInit {
   }
 
   onPaid() {
+    if (this.paidForm.invalid || this.paydayState !== 'idle' || this.sitePayrollCycleSalary.status !== 'complete') {
+      return;
+    }
+    this.paydayState = 'submitting';
     this.payrollActionError = '';
     this.spinner.showLoadingSpinner();
     this.payrollService.updatePaydayPayrollSiteSalary(
-      this.payrollCycleId, this.siteId, this.paidForm.get('payday').value).subscribe(salaries => {
+      this.payrollCycleId, this.siteId, this.paidForm.get('payday').value)
+      .pipe(takeUntil(this.destroyed), finalize(() => this.spinner.hideLoadingSpinner(0)))
+      .subscribe(() => {
         this.ngxSmartModalService.getModal('paidModal').close();
-        this.getSitePayrollCycleSalary(true);
+        this.verifyPayday(true);
       }, error => {
+        this.paydayState = 'idle';
         this.payrollActionError = typeof error.error === 'string' ? error.error : 'ไม่สามารถสั่งจ่ายเงินเดือนได้';
-        this.spinner.hideLoadingSpinner(0);
       });
+  }
+
+  verifyPayday(retryOnce = false) {
+    this.paydayState = 'checking';
+    // The payday response only includes changed salaries. Verify against the full site before enabling payslips.
+    const readSite = () => forkJoin([
+      this.payrollService.getPayrollCycleSiteSalary(this.payrollCycleId, this.siteId),
+      this.payrollService.getSitePayrollCycleSalary(this.payrollCycleId, this.siteId)
+    ]).pipe(
+      timeout(15000),
+      map(([site, rows]) => site.status === 'paid' && rows.length && rows.every(row => row.isPaid) ? {site, rows} : null),
+      catchError(() => of(null))
+    );
+
+    readSite().pipe(
+      switchMap(result => !result && retryOnce ? timer(1000).pipe(switchMap(readSite)) : of(result)),
+      takeUntil(this.destroyed)
+    ).subscribe(result => {
+      if (!result) {
+        this.paydayState = 'unverified';
+        return;
+      }
+      this.sitePayrollCycleSalary = result.site;
+      this.salaries = result.rows;
+      this.paydayState = 'idle';
+      this.rerender();
+    });
   }
 
   openCompleteDialog() {
