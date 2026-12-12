@@ -102,6 +102,22 @@ Always run the full suite with `cong-app-legacy test` before submitting a PR. A 
 
 Record the exact commands and outcomes. If the baseline has failures, list their names and causes separately from new work. Never claim the full test suite passes based on filtered tests.
 
+## Dependency security follow-up
+
+Keep the version 2 lockfile readable by npm 6. Webpack 4 can parse the jsPDF browser build with `fast-png@6.2.0` and `iobuffer@5.3.2`. Newer releases of those libraries use class fields that break this build. Check both production builds after regenerating the lockfile.
+
+The 2026-12-12 npm advisory comparison found six remaining critical advisories. These are representative dependency paths. Run `npm audit --package-lock-only` with npm 10 to check the current full list.
+
+| Dependency path | Required migration |
+| --- | --- |
+| `firebase-tools → cross-spawn@4.0.2` and `firebase-tools → update-notifier → boxen → term-size → execa → cross-spawn@5.1.0` | Upgrade the local Firebase CLI and its Node runtime together. [Advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) |
+| `@angular-devkit/build-angular → loader-utils@1.2.3` | Upgrade the Angular builder to remove its exact pin. [Advisory](https://github.com/advisories/GHSA-76p3-8jx3-jpfq) |
+| `@angular-devkit/build-angular → webpack-dev-server → sockjs → websocket-driver@0.6.5` | Upgrade the dev server through the Angular toolchain. [First advisory](https://github.com/advisories/GHSA-xv26-6w52-cph6) and [second advisory](https://github.com/advisories/GHSA-v36f-rjg3-3v46) |
+| `firebase-tools → tar@4.4.19`, `@angular/cli → pacote → tar@4.4.19` and `copy-webpack-plugin` or `terser-webpack-plugin → cacache → tar@6.2.1` | Upgrade both CLIs and the Webpack plugins on a newer Node runtime. [Advisory](https://github.com/advisories/GHSA-23hp-3jrh-7fpw) |
+| `request → form-data@2.3.3` under Firebase, Angular, Electron download tooling and Protractor | Migrate the remaining consumers away from `request`, which constrains `form-data` to 2.3.x. [Advisory](https://github.com/advisories/GHSA-fjxv-7rqg-78g4) |
+
+Runtime findings also remain in Angular 8, Electron 5 and [PDF.js](https://github.com/advisories/GHSA-wgrm-67xf-hhpq). Migrate Angular and `ng2-pdf-viewer` together to replace `pdfjs-dist@2.5.207`. Test Electron window creation, IPC, printing and Windows updates when upgrading the desktop runtime.
+
 ## Windows release
 
 1. Set the version in `package.json` and both root version fields in `package-lock.json`. Set `releaseDate` in the dev and production environments in `DD/MM/YYYY` format. Include the release metadata in the reviewed PR to `master`.
