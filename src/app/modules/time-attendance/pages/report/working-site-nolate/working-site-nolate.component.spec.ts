@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { NO_ERRORS_SCHEMA, Pipe, PipeTransform } from '@angular/core';
-import { async, ComponentFixture, TestBed } from '@angular/core/testing';
+import { async, ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { RouterTestingModule } from '@angular/router/testing';
@@ -64,7 +64,7 @@ describe('WorkingSiteNolateComponent', () => {
       providers: [
         {
           provide: ActivatedRoute,
-          useValue: { params: NEVER, queryParams: NEVER, snapshot: { params: {}, queryParams: {} } }
+          useValue: { params: of({ siteid: 1, year: 2026, month: 12 }) }
         },
         {
           provide: ApplicationStateService,
@@ -82,14 +82,14 @@ describe('WorkingSiteNolateComponent', () => {
         {
           provide: SiteService,
           useValue: {
-            getSite: () => NEVER
+            getSite: () => of({ siteWorkRates: [] })
           }
         },
         {
           provide: TimeAttendanceService,
           useValue: {
-            getWorkingDaySummary: () => NEVER,
-            getWorkingSiteMonthlyTimeAttendances: () => NEVER
+            getWorkingDaySummary: () => of([]),
+            getWorkingSiteMonthlyTimeAttendances: () => of([])
           }
         }
       ],
@@ -100,7 +100,6 @@ describe('WorkingSiteNolateComponent', () => {
   beforeEach(() => {
     fixture = TestBed.createComponent(WorkingSiteNolateComponent);
     component = fixture.componentInstance;
-    fixture.detectChanges();
   });
 
   afterEach(() => {
@@ -110,7 +109,28 @@ describe('WorkingSiteNolateComponent', () => {
     sessionStorage.clear();
   });
 
-  it('should create', () => {
+  it('renders without overriding the page size outside Electron', () => {
+    fixture.detectChanges();
     expect(component).toBeTruthy();
+    expect(document.head.querySelector('style[media="print"]')).toBeNull();
   });
+
+  it('sets A4 landscape before sending the PDF request', fakeAsync(() => {
+    const electron = TestBed.get(ElectronService);
+    electron.isElectronApp = true;
+    const send = jasmine.createSpy('send').and.callFake(() => {
+      const style = document.head.querySelector<HTMLStyleElement>('style[media="print"]');
+      expect(style).toBeTruthy();
+      if (style) {
+        const rule = (style.sheet as CSSStyleSheet).cssRules[0] as CSSPageRule;
+        expect(rule.type).toBe(CSSRule.PAGE_RULE);
+        expect(rule.style.getPropertyValue('size').toLowerCase()).toBe('a4 landscape');
+        style.remove();
+      }
+    });
+    electron.ipcRenderer = { send };
+    fixture.detectChanges();
+    tick(1000);
+    expect(send).toHaveBeenCalledWith('print-to-pdf-landscape');
+  }));
 });

@@ -14,6 +14,7 @@ import {
 } from 'src/app/core/models/timeattendance';
 import { SiteService } from 'src/app/core/services/site.service';
 import { combineLatest } from 'rxjs';
+import { printWorkingSiteReport } from '../print-working-site-report';
 
 @Component({
   selector: 'app-working-site-nolate',
@@ -185,15 +186,7 @@ export class WorkingSiteNolateComponent implements OnDestroy, OnInit {
         }
       },
       (error) => {},
-      () => {
-        if (this.electronService.isElectronApp) {
-          setTimeout(
-            () =>
-              this.electronService.ipcRenderer.send('print-to-pdf-landscape'),
-            1000
-          );
-        }
-      }
+      () => printWorkingSiteReport(this.electronService)
     );
   }
 
