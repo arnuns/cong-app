@@ -25,6 +25,7 @@ export class SocialSecurityComponent implements OnDestroy, OnInit, AfterViewInit
   @ViewChild(DataTableDirective, { static: false }) private datatableElement: DataTableDirective;
   nameMonths: any[] = [];
   hospitals: Hospital[] = [];
+  saving = false;
   sites: Site[] = [];
   socialSecurityHistoryFilter: SocialSecurityHistoryFilter;
   filterSessionName = 'socialSecurityHistoryFilter';
@@ -57,7 +58,6 @@ export class SocialSecurityComponent implements OnDestroy, OnInit, AfterViewInit
   }
 
   ngOnInit() {
-    this.spinner.showLoadingSpinner();
     this.initialData();
     combineLatest(
       [
@@ -67,14 +67,20 @@ export class SocialSecurityComponent implements OnDestroy, OnInit, AfterViewInit
       ]
     ).subscribe(results => {
       this.nameMonths = results[0].map(m => ({ view: m.monthName, viewValue: `${m.payrollYear},${m.payrollMonth}` }));
-      this.socialSecurityForm.get('payroll_year_month').setValue(this.nameMonths[0].viewValue);
       this.hospitals = results[1];
       this.sites = results[2];
-      this.refreshTable();
-      this.spinner.hideLoadingSpinner(0);
-    }, error => {
-      this.spinner.hideLoadingSpinner(0);
+      if (this.nameMonths.length && !this.selectedMonth) {
+        this.socialSecurityForm.get('payroll_year_month').setValue(this.nameMonths[0].viewValue);
+        this.refreshTable();
+      }
+    }, () => {
+      this.nameMonths = [];
     });
+  }
+
+  get selectedMonth() {
+    const month = this.socialSecurityForm.get('payroll_year_month').value;
+    return this.nameMonths.some(m => m.viewValue === month) ? month : undefined;
   }
 
   ngOnDestroy() {
@@ -137,8 +143,9 @@ export class SocialSecurityComponent implements OnDestroy, OnInit, AfterViewInit
           const socialSecurityHistoryFilterString = localStorage.getItem(that.filterSessionName);
           if (socialSecurityHistoryFilterString) {
             const storageSocialSecurityHistoryFillter = JSON.parse(socialSecurityHistoryFilterString) as SocialSecurityHistoryFilter;
+            const { payrollYear, payrollMonth } = storageSocialSecurityHistoryFillter;
             that.socialSecurityForm.patchValue({
-              payroll_year_month: `${storageSocialSecurityHistoryFillter.payrollYear},${storageSocialSecurityHistoryFillter.payrollMonth}`,
+              payroll_year_month: payrollYear && payrollMonth ? `${payrollYear},${payrollMonth}` : that.selectedMonth,
               search: storageSocialSecurityHistoryFillter.search,
               social_hospital_id: storageSocialSecurityHistoryFillter.socialHospitalId,
               site_id: storageSocialSecurityHistoryFillter.siteId
@@ -171,7 +178,6 @@ export class SocialSecurityComponent implements OnDestroy, OnInit, AfterViewInit
             that.socialSecurityHistoryFilter.sort_by,
             that.socialSecurityHistoryFilter.page + 1,
             that.socialSecurityHistoryFilter.page_size).subscribe(result => {
-              that.spinner.hideLoadingSpinner(0);
               that.socialSecurityHistories = result.data;
               callback({
                 recordsTotal: result.total,
@@ -179,7 +185,6 @@ export class SocialSecurityComponent implements OnDestroy, OnInit, AfterViewInit
                 data: []
               });
             }, error => {
-              that.spinner.hideLoadingSpinner(0);
               that.socialSecurityHistories = [];
               callback({
                 recordsTotal: 0,
@@ -230,26 +235,35 @@ export class SocialSecurityComponent implements OnDestroy, OnInit, AfterViewInit
   }
 
   onEdit() {
-    this.spinner.showLoadingSpinner();
-    const payrollYearMonth = this.socialSecurityForm.get('payroll_year_month').value.split(',');
-    const hospital = this.hospitals.filter(h => h.id === this.editForm.get('social_hospital_id').value)[0];
+    const month = this.selectedMonth;
+    const hospital = this.hospitals.find(h => h.id === this.editForm.get('social_hospital_id').value);
+    if (this.saving || this.editForm.invalid || !month || !hospital) {
+      return;
+    }
+    const payrollYearMonth = month.split(',');
+    this.saving = true;
     this.payrollService.updateSocialSecurityHistory(
       payrollYearMonth[0],
       payrollYearMonth[1],
       this.editForm.get('idcard_no').value,
       hospital.id,
       hospital.name
-    ).subscribe(socialSecurityHistory => {
+    ).subscribe(() => {
+      this.saving = false;
       this.ngxSmartModalService.getModal('editModal').close();
       this.refreshTable();
-    }, error => {
-      this.spinner.hideLoadingSpinner(0);
+    }, () => {
+      this.saving = false;
     });
   }
 
   onExport() {
+    const month = this.selectedMonth;
+    if (!month) {
+      return;
+    }
     this.spinner.showLoadingSpinner();
-    const payrollYearMonth = this.socialSecurityForm.get('payroll_year_month').value.split(',');
+    const payrollYearMonth = month.split(',');
     this.payrollService.getSocialSecurityHistories(
       payrollYearMonth[0],
       payrollYearMonth[1],

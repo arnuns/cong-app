@@ -9,7 +9,7 @@ import { BsDropdownModule } from 'ngx-bootstrap/dropdown';
 import { ButtonsModule } from 'ngx-bootstrap/buttons';
 import { TimepickerModule } from 'ngx-bootstrap/timepicker';
 import { NgSelectModule } from '@ng-select/ng-select';
-import { NEVER, of } from 'rxjs';
+import { NEVER, of, Subject } from 'rxjs';
 import { ApplicationStateService } from 'src/app/core/services/application-state.service';
 import { ElectronService } from 'ngx-electron';
 import { MomentHelper } from 'src/app/core/helpers/moment.helper';
@@ -33,6 +33,9 @@ describe('TimeAttendanceComponent', () => {
   let originalJQuery: any;
   let originalBackgroundColor: string;
 
+  let spinner: jasmine.SpyObj<SpinnerHelper>;
+  let sites: Subject<any[]>;
+
   const modal = {
     close: () => undefined,
     getData: () => undefined,
@@ -43,6 +46,8 @@ describe('TimeAttendanceComponent', () => {
   };
 
   beforeEach(async(() => {
+    spinner = jasmine.createSpyObj('SpinnerHelper', ['showLoadingSpinner', 'hideLoadingSpinner']);
+    sites = new Subject<any[]>();
     originalBackgroundColor = document.body.style.backgroundColor;
     originalJQuery = (window as any).$;
     (window as any).$ = { fn: { dataTable: { ext: { search: [] } } } };
@@ -86,7 +91,7 @@ describe('TimeAttendanceComponent', () => {
         },
         {
           provide: SpinnerHelper,
-          useValue: { hideLoadingSpinner: () => undefined, showLoadingSpinner: () => undefined }
+          useValue: spinner
         },
         {
           provide: TimeAttendanceService,
@@ -94,7 +99,7 @@ describe('TimeAttendanceComponent', () => {
             createTimeAttendance: () => NEVER,
             deleteTimeAttendance: () => NEVER,
             getSiteTimeAttendanceByDateRange: () => NEVER,
-            getTimeAttendanceSites: () => NEVER,
+            getTimeAttendanceSites: () => sites,
             updateTimeAttendance: () => NEVER
           }
         },
@@ -122,7 +127,62 @@ describe('TimeAttendanceComponent', () => {
     sessionStorage.clear();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  it('uses only DataTables processing while loading the list', () => {
+    expect(component.dtOptions.processing).toBe(true);
+    expect(spinner.showLoadingSpinner).not.toHaveBeenCalled();
+  });
+
+  it('keeps site actions disabled until the selected site is available', () => {
+    component.timeAttendanceForm.patchValue({ site_id: 7 });
+    fixture.detectChanges();
+    const add = fixture.nativeElement.querySelector('.button__add');
+    expect(add.disabled).toBe(true);
+    sites.next([]);
+    expect(component.siteCheckpoints).toEqual([]);
+    sites.next([{ id: 7, siteCheckpoints: [] }]);
+    fixture.detectChanges();
+    expect(add.disabled).toBe(false);
+  });
+
+  it('waits for the row site before selecting its work period for editing', () => {
+    const open = spyOn(modal, 'open');
+    const row = { siteId: 7, startTime: '08:00', endTime: '17:00', workDate: '2026-12-13' } as any;
+    component.onClickEdit(row);
+    expect(open).not.toHaveBeenCalled();
+
+    sites.next([{ id: 7, siteCheckpoints: [], siteWorkRates: [{ startTime: '08:00', endTime: '17:00' }] }]);
+    component.onClickEdit(row);
+    expect(component.editForm.get('period_time').value).toBe(0);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows delete progress on the button and allows retry after failure', () => {
+    const pending = new Subject<void>();
+    const request = spyOn(TestBed.get(TimeAttendanceService), 'deleteTimeAttendance').and.returnValues(pending, of(null));
+    const close = spyOn(modal, 'close');
+    const refresh = spyOn(component, 'refreshTable');
+    component.deleteForm.patchValue({ id: 7 });
+    const button = fixture.nativeElement.querySelector('.btn-danger');
+
+    button.click();
+    component.onDelete();
+    fixture.detectChanges();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain('กำลังลบ');
+    expect(spinner.showLoadingSpinner).not.toHaveBeenCalled();
+
+    pending.error(new Error('failed'));
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(close).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+
+    component.onDelete();
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(spinner.hideLoadingSpinner).not.toHaveBeenCalled();
   });
 });

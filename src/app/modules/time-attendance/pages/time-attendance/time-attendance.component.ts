@@ -1,8 +1,8 @@
 import { Component, OnInit, OnDestroy, AfterViewInit, ViewChild } from '@angular/core';
 import { FormBuilder, Validators } from '@angular/forms';
-import { combineLatest, Subject } from 'rxjs';
+import { Subject } from 'rxjs';
 import { TimeAttendanceService } from 'src/app/core/services/time-attendance.service';
-import { Site, SiteCheckpoint, SiteWorkRate } from 'src/app/core/models/site';
+import { Site, SiteCheckpoint } from 'src/app/core/models/site';
 import { SpinnerHelper } from 'src/app/core/helpers/spinner.helper';
 import { ApplicationStateService } from 'src/app/core/services/application-state.service';
 import { TimeAttendance, TimeAttendanceFilter, TimeAttendanceSiteCheckpoint } from 'src/app/core/models/timeattendance';
@@ -24,6 +24,7 @@ import { ElectronService } from 'ngx-electron';
 export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit {
   @ViewChild(DataTableDirective, { static: false }) private datatableElement: DataTableDirective;
   searching = false;
+  deleting = false;
   sites: Site[] = [];
   siteCheckpoints: SiteCheckpoint[] = [];
   timeAttendanceFilter: TimeAttendanceFilter;
@@ -75,15 +76,11 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
   }
 
   ngOnInit() {
-    this.spinner.showLoadingSpinner();
-    combineLatest([
-      this.timeAttendanceService.getTimeAttendanceSites()
-    ]).subscribe(results => {
-      this.sites = results[0];
-      this.siteCheckpoints = this.sites[0].siteCheckpoints;
-      this.spinner.hideLoadingSpinner(0);
-    }, error => {
-      this.spinner.hideLoadingSpinner(0);
+    this.timeAttendanceService.getTimeAttendanceSites().subscribe(sites => {
+      this.sites = sites;
+      this.siteCheckpoints = sites.length ? sites[0].siteCheckpoints : [];
+    }, () => {
+      this.sites = [];
     });
     this.initialData();
   }
@@ -225,7 +222,6 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
             that.timeAttendanceFilter.sort_by,
             that.timeAttendanceFilter.page + 1,
             that.timeAttendanceFilter.page_size).subscribe(result => {
-              that.spinner.hideLoadingSpinner(0);
               that.timeAttendances = result.data;
               that.timeAttendanceForm.get('site_id').setValue(
                 that.timeAttendances.length > 0
@@ -236,7 +232,6 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
                 data: []
               });
             }, error => {
-              that.spinner.hideLoadingSpinner(0);
               that.timeAttendances = [];
               callback({
                 recordsTotal: 0,
@@ -275,6 +270,10 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
   }
 
   onClickAdd() {
+    const site = this.selectedSite;
+    if (!site) {
+      return;
+    }
     const d = new Date();
     d.setHours(0, 0, 0, 0);
     const workDate: Date[] = this.timeAttendanceForm.get('work_date').value;
@@ -288,28 +287,25 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
       checkin_time: this.moment.toDate(d, 'HH:mm:ss'),
       leave_time: this.moment.toDate(d, 'HH:mm:ss')
     });
-    this.siteWorkRates = this.sites.filter(s => s.id === this.timeAttendanceForm.get('site_id').value).length > 0
-      ? this.sites.filter(s => s.id === this.timeAttendanceForm.get('site_id').value).map(s => s.siteWorkRates.map((r, index) => ({
-        startTime: r.startTime,
-        endTime: r.endTime,
-        view: `${r.startTime} - ${r.endTime}`,
-        viewValue: index,
-      })))[0]
-      : [];
+    this.siteWorkRates = this.workRatesFor(site);
     this.editForm.get('site_id').enable();
     this.editForm.get('work_date').enable();
     this.ngxSmartModalService.get('newTimeAttendanceModal').open();
   }
 
+  private workRatesFor(site: Site) {
+    return site.siteWorkRates.map(({ startTime, endTime }, viewValue) => ({
+      startTime, endTime, view: `${startTime} - ${endTime}`, viewValue
+    }));
+  }
+
   onClickEdit(timeAttendance: TimeAttendance) {
-    this.siteWorkRates = this.sites.filter(s => s.id === this.timeAttendanceForm.get('site_id').value).length > 0
-      ? this.sites.filter(s => s.id === this.timeAttendanceForm.get('site_id').value).map(s => s.siteWorkRates.map((r, index) => ({
-        startTime: r.startTime,
-        endTime: r.endTime,
-        view: `${r.startTime} - ${r.endTime}`,
-        viewValue: index,
-      })))[0]
-      : [];
+    const site = this.sites.find(s => s.id === timeAttendance.siteId);
+    if (!site) {
+      return;
+    }
+    this.siteWorkRates = this.workRatesFor(site);
+    const period = this.siteWorkRates.find(r => r.startTime === timeAttendance.startTime && r.endTime === timeAttendance.endTime);
     const workDate = new Date(timeAttendance.workDate);
     if (workDate) {
       workDate.setHours(7);
@@ -322,8 +318,7 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
       id: timeAttendance.id,
       site_id: timeAttendance.siteId,
       work_date: workDate,
-      period_time: this.siteWorkRates.filter(r => r.startTime === timeAttendance.startTime
-        && r.endTime === timeAttendance.endTime)[0].viewValue,
+      period_time: period ? period.viewValue : undefined,
       emp_no: timeAttendance.empNo,
       name: timeAttendance.employeeName,
       leave_date: leaveDate ? leaveDate : undefined,
@@ -341,7 +336,7 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
 
   onExport() {
     this.spinner.showLoadingSpinner();
-    const site = this.sites.filter(s => s.id === this.timeAttendanceForm.get('site_id').value)[0];
+    const site = this.selectedSite;
     const workDate = this.timeAttendanceForm.get('work_date').value;
     if (site && workDate) {
       this.timeAttendanceService.getSiteTimeAttendanceByDateRange(
@@ -404,13 +399,16 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
   }
 
   onDelete() {
-    this.spinner.showLoadingSpinner();
-    this.timeAttendanceService.deleteTimeAttendance(this.deleteForm.get('id').value).subscribe(_ => {
-      this.refreshTable();
+    if (this.deleting || this.deleteForm.invalid) {
+      return;
+    }
+    this.deleting = true;
+    this.timeAttendanceService.deleteTimeAttendance(this.deleteForm.get('id').value).subscribe(() => {
+      this.deleting = false;
       this.ngxSmartModalService.get('deleteModal').close();
-      this.spinner.hideLoadingSpinner();
-    }, error => {
-      this.spinner.hideLoadingSpinner(0);
+      this.refreshTable();
+    }, () => {
+      this.deleting = false;
     });
   }
 
@@ -461,7 +459,6 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
       this.timeAttendanceService.createTimeAttendance(timeAttendance).subscribe(_ => {
         this.refreshTable();
         this.ngxSmartModalService.getModal('newTimeAttendanceModal').close();
-        this.spinner.hideLoadingSpinner(0);
       }, error => {
         this.showAttendanceSaveError(error);
       });
@@ -495,7 +492,6 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
       this.timeAttendanceService.updateTimeAttendance(timeAttendance.id, timeAttendance).subscribe(_ => {
         this.refreshTable();
         this.ngxSmartModalService.getModal('newTimeAttendanceModal').close();
-        this.spinner.hideLoadingSpinner(0);
       }, error => {
         this.showAttendanceSaveError(error);
       });
@@ -506,7 +502,6 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
     this.createTimeAttendanceError = error.error === 'Employee is inactive!'
       ? 'พบข้อผิดพลาด: สถานะพนักงานลาออก'
       : typeof error.error === 'string' ? error.error : 'ไม่สามารถบันทึกข้อมูลลงเวลาได้';
-    this.spinner.hideLoadingSpinner(0);
   }
 
   refreshTable() {
@@ -528,7 +523,8 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
     this.applicationStateService.setIsHiddenSearch = true;
   }
 
-  get IsDisableExport() {
-    return this.timeAttendanceForm.get('site_id').value <= 0 || !this.timeAttendanceForm.get('site_id').value;
+  get selectedSite() {
+    const id = this.timeAttendanceForm.get('site_id').value;
+    return this.sites.find(site => site.id === id);
   }
 }

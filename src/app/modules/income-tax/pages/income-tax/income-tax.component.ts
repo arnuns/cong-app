@@ -92,13 +92,12 @@ export class IncomeTaxComponent implements AfterViewInit, OnDestroy, OnInit {
   }
 
   ngOnInit() {
-    this.spinner.showLoadingSpinner();
     this.initDateControl();
     this.initialData();
     this.siteService.getSites().subscribe((sites) => {
       this.sites = sites;
-      this.refreshTable();
-      this.spinner.hideLoadingSpinner(0);
+    }, () => {
+      this.sites = [];
     });
   }
 
@@ -303,7 +302,6 @@ export class IncomeTaxComponent implements AfterViewInit, OnDestroy, OnInit {
             )
             .subscribe(
               (result) => {
-                that.spinner.hideLoadingSpinner(0);
                 that.userIncomeTaxes = result.data;
                 callback({
                   recordsTotal: result.total,
@@ -312,7 +310,6 @@ export class IncomeTaxComponent implements AfterViewInit, OnDestroy, OnInit {
                 });
               },
               (error) => {
-                that.spinner.hideLoadingSpinner(0);
                 that.userIncomeTaxes = [];
                 callback({
                   recordsTotal: 0,
