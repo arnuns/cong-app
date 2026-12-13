@@ -353,6 +353,7 @@ export class TimeAttendanceComponent implements OnDestroy, OnInit, AfterViewInit
           'รอบเวลา': `${s.startTime.substr(0, 5)} - ${s.endTime.substr(0, 5)} `,
           'เวลาเข้า': s.checkInTime === undefined ? '' : this.moment.format(s.checkInTime, 'HH:mm:ss'),
           'เวลาออก': s.leaveTime === undefined ? '' : this.moment.format(s.leaveTime, 'HH:mm:ss'),
+          'ชื่อจุด': s.timeAttendanceSiteCheckpoint ? s.timeAttendanceSiteCheckpoint.checkpointName || '' : '',
           'สาย (นาที)': this.diffMinutes(new Date(s.checkInTime), new Date(String(s.checkInTime).substr(0, 11) + s.startTime))
         }));
         const BOM = '\uFEFF';
