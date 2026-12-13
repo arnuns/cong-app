@@ -66,6 +66,7 @@ export interface WorkingDaySummary {
 
 export interface TimeAttendanceSiteCheckpoint {
   siteCheckpointId: number;
+  checkpointName?: string;
 }
 
 export interface ConsecutiveTimeAttendance {

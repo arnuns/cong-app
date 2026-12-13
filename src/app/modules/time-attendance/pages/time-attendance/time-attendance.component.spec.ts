@@ -15,6 +15,7 @@ import { ElectronService } from 'ngx-electron';
 import { MomentHelper } from 'src/app/core/helpers/moment.helper';
 import { NgxSmartModalService } from 'ngx-smart-modal';
 import { Papa } from 'ngx-papaparse';
+import * as FileSaver from 'file-saver';
 import { SpinnerHelper } from 'src/app/core/helpers/spinner.helper';
 import { TimeAttendanceService } from 'src/app/core/services/time-attendance.service';
 import { UserService } from 'src/app/core/services/user.service';
@@ -83,12 +84,7 @@ describe('TimeAttendanceComponent', () => {
           provide: NgxSmartModalService,
           useValue: { get: () => modal, getModal: () => modal }
         },
-        {
-          provide: Papa,
-          useValue: {
-            unparse: () => NEVER
-          }
-        },
+        Papa,
         {
           provide: SpinnerHelper,
           useValue: spinner
@@ -154,6 +150,39 @@ describe('TimeAttendanceComponent', () => {
     component.onClickEdit(row);
     expect(component.editForm.get('period_time').value).toBe(0);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('exports checkpoint names after the leave time and leaves missing names blank', () => {
+    const site = { id: 7, name: 'หน่วยงานทดสอบ', siteCheckpoints: [] };
+    const row = {
+      site,
+      empNo: 1001,
+      employeeName: 'พนักงานทดสอบ',
+      user: { userPosition: { nameTH: 'เจ้าหน้าที่' } },
+      workDate: '2026-12-13',
+      startTime: '08:00:00',
+      endTime: '17:00:00',
+      checkInTime: '2026-12-13T08:00:00',
+      leaveTime: '2026-12-13T17:00:00'
+    };
+    const checkpointName = 'จุดตรวจ, ประตู 1';
+    const papa: Papa = TestBed.get(Papa);
+    const unparse = spyOn(papa, 'unparse').and.callThrough();
+    const saveAs = spyOn(FileSaver, 'saveAs');
+    spyOn(TestBed.get(TimeAttendanceService), 'getSiteTimeAttendanceByDateRange').and.returnValue(of([
+      { ...row, timeAttendanceSiteCheckpoint: { siteCheckpointId: 1, checkpointName } },
+      { ...row, timeAttendanceSiteCheckpoint: null },
+      { ...row, timeAttendanceSiteCheckpoint: { siteCheckpointId: 2 } }
+    ]));
+    sites.next([site]);
+    component.timeAttendanceForm.patchValue({ site_id: site.id });
+
+    component.onExport();
+
+    expect(saveAs).toHaveBeenCalledTimes(1);
+    const [header, ...rows] = papa.parse(unparse.calls.mostRecent().returnValue).data;
+    expect(header.slice(-3)).toEqual(['เวลาออก', 'ชื่อจุด', 'สาย (นาที)']);
+    expect(rows.map(cells => cells[header.indexOf('ชื่อจุด')])).toEqual([checkpointName, '', '']);
   });
 
   it('shows delete progress on the button and allows retry after failure', () => {
