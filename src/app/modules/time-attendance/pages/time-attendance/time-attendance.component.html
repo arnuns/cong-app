@@ -7,17 +7,17 @@
         </div>
         <div class="ml-auto">
           <button type="button" class="btn btn-primary button__add"
-            [disabled]="!timeAttendanceForm.get('site_id').value" (click)="onClickAdd()">
+            [disabled]="!selectedSite" (click)="onClickAdd()">
             <i class="fa fa-plus" aria-hidden="true"></i>
             บันทึกเวลาให้พนักงาน</button>
         </div>
         <div class="ml-2">
           <div class="btn-group action--dropdown" dropdown #dropdown="bs-dropdown">
             <button dropdownToggle type="button" class="btn btn-outline-primary button__export dropdown-toggle"
-              [class.disabled]="IsDisableExport">
+              [disabled]="!selectedSite">
               <i class="fa fa-cloud-download" aria-hidden="true"></i> ดาวน์โหลด <span class="caret"></span>
             </button>
-            <ul *dropdownMenu class="dropdown-menu" role="menu" aria-labelledby="button-triggers-manual" [hidden]="IsDisableExport">
+            <ul *dropdownMenu class="dropdown-menu" role="menu" aria-labelledby="button-triggers-manual">
               <li role="menuitem" *ngIf="timeAttendances.length > 0"><a class="dropdown-item"
                   (click)="onExport()">สรุปรายวัน</a></li>
               <li role="menuitem"><a class="dropdown-item" (click)="onExportWorkingSiteMonthlyReport()">สรุปรายเดือน</a>
@@ -76,7 +76,7 @@
                 </a>
                 <ul id="basic-link-dropdown" *dropdownMenu class="dropdown-menu noselect" role="menu"
                   aria-labelledby="basic-link">
-                  <li>
+                  <li *ngIf="sites.length">
                     <a class="dropdown-item" (click)="onClickEdit(t)">
                       <div class="d-flex align-items-center w-100">
                         <div>
@@ -252,7 +252,7 @@
 </ngx-smart-modal>
 
 
-<ngx-smart-modal #deleteModal [identifier]="'deleteModal'" [closable]="true" [escapable]="false" [dismissable]="true"
+<ngx-smart-modal #deleteModal [identifier]="'deleteModal'" [closable]="!deleting" [escapable]="false" [dismissable]="!deleting"
   [customClass]="'delete-dialog'">
   <div class="dialog">
     <form [formGroup]="deleteForm" (ngSubmit)="df.form.valid && onDelete()" #df="ngForm">
@@ -263,9 +263,14 @@
         </div>
       </div>
       <div class="d-flex justify-content-center w-100 p-3">
-        <div><button type="button" class="btn btn-danger button_modal" (click)="onDelete()">ลบข้อมูล</button></div>
+        <div>
+          <button type="submit" class="btn btn-danger button_modal" [disabled]="deleting" [attr.aria-busy]="deleting">
+            <i *ngIf="deleting" class="fa fa-circle-o-notch fa-spin fa-fw" aria-hidden="true"></i>
+            {{ deleting ? 'กำลังลบ...' : 'ลบข้อมูล' }}
+          </button>
+        </div>
         <div class="ml-2"><button type="button" class="btn btn-outline-dark button_modal"
-            (click)="deleteModal.close()">ยกเลิก</button></div>
+            [disabled]="deleting" (click)="deleteModal.close()">ยกเลิก</button></div>
       </div>
     </form>
   </div>

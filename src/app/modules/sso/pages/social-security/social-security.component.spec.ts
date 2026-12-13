@@ -9,7 +9,8 @@ import { BsDropdownModule } from 'ngx-bootstrap/dropdown';
 import { ButtonsModule } from 'ngx-bootstrap/buttons';
 import { TimepickerModule } from 'ngx-bootstrap/timepicker';
 import { NgSelectModule } from '@ng-select/ng-select';
-import { NEVER, of } from 'rxjs';
+import { NEVER, of, Subject } from 'rxjs';
+import { Hospital } from 'src/app/core/models/hospital';
 import { ApplicationStateService } from 'src/app/core/services/application-state.service';
 import { MomentHelper } from 'src/app/core/helpers/moment.helper';
 import { NgxSmartModalService } from 'ngx-smart-modal';
@@ -33,6 +34,9 @@ describe('SocialSecurityComponent', () => {
   let originalJQuery: any;
   let originalBackgroundColor: string;
 
+  let spinner: jasmine.SpyObj<SpinnerHelper>;
+  let months: Subject<any[]>;
+
   const modal = {
     close: () => undefined,
     getData: () => undefined,
@@ -43,6 +47,8 @@ describe('SocialSecurityComponent', () => {
   };
 
   beforeEach(async(() => {
+    spinner = jasmine.createSpyObj('SpinnerHelper', ['showLoadingSpinner', 'hideLoadingSpinner']);
+    months = new Subject<any[]>();
     originalBackgroundColor = document.body.style.backgroundColor;
     originalJQuery = (window as any).$;
     (window as any).$ = { fn: { dataTable: { ext: { search: [] } } } };
@@ -87,24 +93,24 @@ describe('SocialSecurityComponent', () => {
           provide: PayrollService,
           useValue: {
             getSocialSecurityHistories: () => NEVER,
-            getSocialSecurityHistoryMonthName: () => NEVER,
+            getSocialSecurityHistoryMonthName: () => months,
             updateSocialSecurityHistory: () => NEVER
           }
         },
         {
           provide: SpinnerHelper,
-          useValue: { hideLoadingSpinner: () => undefined, showLoadingSpinner: () => undefined }
+          useValue: spinner
         },
         {
           provide: SiteService,
           useValue: {
-            getSites: () => NEVER
+            getSites: () => of([])
           }
         },
         {
           provide: UserService,
           useValue: {
-            getHospitals: () => NEVER
+            getHospitals: () => of([])
           }
         }
       ],
@@ -125,7 +131,58 @@ describe('SocialSecurityComponent', () => {
     sessionStorage.clear();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  it('uses only DataTables processing while loading the list', () => {
+    expect(component.dtOptions.processing).toBe(true);
+    expect(spinner.showLoadingSpinner).not.toHaveBeenCalled();
+  });
+
+  it('enables export and refreshes only when a month is available', () => {
+    const refresh = spyOn(component, 'refreshTable');
+    const button = fixture.nativeElement.querySelector('.button__export');
+    component.socialSecurityForm.patchValue({ payroll_year_month: '2025,10' });
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    months.next([]);
+    expect(refresh).not.toHaveBeenCalled();
+    months.next([{ payrollYear: 2026, payrollMonth: 12, monthName: 'December' }]);
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(component.selectedMonth).toBe('2026,12');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(spinner.hideLoadingSpinner).not.toHaveBeenCalled();
+  });
+
+  it('shows save progress on the button and allows retry after failure', () => {
+    const pending = new Subject<void>();
+    const request = spyOn(TestBed.get(PayrollService), 'updateSocialSecurityHistory').and.returnValues(pending, of(null));
+    const close = spyOn(modal, 'close');
+    const refresh = spyOn(component, 'refreshTable');
+    component.socialSecurityForm.patchValue({ payroll_year_month: '2026,12' });
+    months.next([{ payrollYear: 2026, payrollMonth: 12, monthName: 'December' }]);
+    component.hospitals = [{ id: 1, name: 'Hospital' } as Hospital];
+    component.editForm.patchValue({ idcard_no: 'test', social_hospital_id: 1 });
+    const button = fixture.nativeElement.querySelector('ngx-smart-modal .btn-primary');
+
+    fixture.detectChanges();
+    button.click();
+    component.onEdit();
+    fixture.detectChanges();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain('กำลังบันทึก');
+    expect(spinner.showLoadingSpinner).not.toHaveBeenCalled();
+
+    pending.error(new Error('failed'));
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(close).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+
+    component.onEdit();
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(spinner.hideLoadingSpinner).not.toHaveBeenCalled();
   });
 });
