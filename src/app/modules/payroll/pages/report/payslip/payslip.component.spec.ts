@@ -110,6 +110,25 @@ describe('PayslipComponent', () => {
     sessionStorage.clear();
   });
 
+  it('renders the accumulated income of each slip independently of monthly tax income', () => {
+    const salary = {
+      empNo: 7, user: { role: { nameTH: 'Guard' } }, totalIncome: 9770, totalDeductible: 2260, totalAmount: 7510
+    };
+    component.userSalarys = [
+      { ...salary, accumulatedIncome: 211210 },
+      { ...salary, accumulatedIncome: 0 }
+    ] as any;
+    component.userIncomeTaxes = [{ empNo: 7, income: 144860, tax: 123.45 }] as any;
+    fixture.detectChanges();
+
+    const rows = Array.from(fixture.nativeElement.querySelectorAll('tr') as NodeListOf<HTMLTableRowElement>)
+      .filter(row => row.textContent.includes('เงินได้สะสม'));
+    expect(rows[0].cells[0].textContent).toContain('211,210.00');
+    expect(rows[0].cells[1].textContent).toContain('123.45');
+    expect(rows[1].cells[0].textContent).toContain('-');
+    expect(fixture.nativeElement.textContent).toContain('7,510.00');
+  });
+
   it('should create', () => {
     expect(component).toBeTruthy();
   });

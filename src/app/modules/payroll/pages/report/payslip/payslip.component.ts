@@ -129,16 +129,6 @@ export class PayslipComponent implements OnDestroy, OnInit {
     this.applicationStateService.setIsHiddenTopMenu = true;
   }
 
-  getAccumulatedIncome(empNo) {
-    if (this.userIncomeTaxes.length <= 0) {
-      return 0;
-    }
-    return this.userIncomeTaxes
-      .filter((t) => t.empNo === Number(empNo))
-      .map((t) => t.income)
-      .reduce((a, b) => a + b, 0);
-  }
-
   getAccumulatedTaxes(empNo) {
     if (this.userIncomeTaxes.length <= 0) {
       return 0;
