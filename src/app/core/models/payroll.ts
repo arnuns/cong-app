@@ -97,6 +97,7 @@ export interface Salary {
     updateOn: Date;
     siteSalaries: SiteSalary[];
     totalIncome: number;
+    accumulatedIncome?: number;
     totalDeductible: number;
     totalAmount: number;
 }

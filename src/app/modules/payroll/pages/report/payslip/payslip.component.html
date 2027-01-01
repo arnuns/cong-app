@@ -312,7 +312,7 @@
                 <strong>เงินได้สะสม</strong>
               </div>
               <div class="p-1">
-                <strong>{{ getAccumulatedIncome(userSalary.empNo) === 0 ? '-' : getAccumulatedIncome(userSalary.empNo) | number:'1.2-2' }}</strong>
+                <strong>{{ userSalary.accumulatedIncome ? (userSalary.accumulatedIncome | number:'1.2-2') : '-' }}</strong>
               </div>
             </div>
           </td>
