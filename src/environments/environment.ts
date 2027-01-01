@@ -14,6 +14,6 @@ export const environment = {
   companyWebsite: 'www.gmsecurity.co.th',
   companyTax: '0195556001137',
   appVersion: require('../../package.json').version,
-  releaseDate: '13/12/2026',
+  releaseDate: '01/01/2027',
   storageBucketUrl: 'https://storage.googleapis.com/cong-app.appspot.com'
 };
